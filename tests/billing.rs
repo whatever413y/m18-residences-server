@@ -443,6 +443,61 @@ async fn a_json_update_can_only_keep_or_clear_the_receipt() {
 }
 
 #[tokio::test]
+async fn removing_additional_charges_deletes_their_rows() {
+    let app = test_app().await;
+    let w = world(&app).await;
+    let token = app.admin_token();
+    let mut body = bill_body(&w, w.reading.id);
+    body["additional_charges"] = json!([
+        { "amount": 100, "description": "A" },
+        { "amount": 200, "description": "B" },
+        { "amount": 300, "description": "C" },
+    ]);
+    let (status, created) = app.post("/api/bills", Some(&token), body.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let bill_id = created["bill"]["id"].as_i64().unwrap();
+    assert_eq!(created["bill"]["total_amount"], 5000 + 850 + 600);
+
+    // The admin form sends the rows left after "−": B removed.
+    body["additional_charges"] = json!([
+        { "amount": 100, "description": "A" },
+        { "amount": 300, "description": "C" },
+    ]);
+    let (status, updated) = app
+        .put(&format!("/api/bills/{bill_id}"), Some(&token), body.clone())
+        .await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(updated["bill"]["total_amount"], 5000 + 850 + 400);
+    let stored: Vec<(i32, String)> =
+        additional_charge_repo::get_all_by_bill_id(app.db(), bill_id as i32)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.amount, c.description))
+            .collect();
+    assert_eq!(stored, [(100, "A".to_string()), (300, "C".to_string())]);
+
+    // Every row removed: the form still sends an empty list, and every charge goes.
+    body["additional_charges"] = json!([]);
+    let (status, updated) = app
+        .put(&format!("/api/bills/{bill_id}"), Some(&token), body)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(updated["additional_charges"], json!([]));
+    assert_eq!(updated["bill"]["total_amount"], 5000 + 850);
+    assert!(
+        additional_charge_repo::get_all_by_bill_id(app.db(), bill_id as i32)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let (_, fetched) = app
+        .get(&format!("/api/bills/{}/bill", w.tenant.id), Some(&token))
+        .await;
+    assert_eq!(fetched, updated);
+}
+
+#[tokio::test]
 async fn bills_are_newest_first_and_charges_oldest_first() {
     let app = test_app().await;
     let w = world(&app).await;

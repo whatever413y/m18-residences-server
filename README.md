@@ -15,7 +15,7 @@ m18-residences-server/
 │   ├── worker_entry.rs   # Worker fetch handler (wasm only): bindings + config → app
 │   ├── accounts/         # /api/auth: admin and tenant login, token validation
 │   ├── property/         # /api/rooms, /api/tenants, /api/electricity-readings
-│   └── billing/          # /api/bills, /api/payment-methods, /api/signed-urls, /api/files (receipts, payment and QR images)
+│   └── billing/          # /api/bills, /api/billing-settings, /api/payment-methods, /api/signed-urls, /api/files (receipts, payment and QR images)
 ├── crates/
 │   ├── shared_rs/        # auth, errors, config, CORS, file storage + signed links, extractors, logging
 │   └── db/               # entities, D1 adapter, migrations/*.sql (the schema's only source)
@@ -119,7 +119,7 @@ $env:FIXTURES_OUT='C:\dev\shared-packages\packages\m18_residences_shared\test\fi
 | `GET /api/signed-urls/bills/{id}/receipt`, `GET /api/signed-urls/bills/{id}/payment` | admin, or the bill's tenant |
 | `PUT /api/bills/{id}/payment` | admin, or the bill's tenant until the bill has a receipt (then 409) |
 | `GET /api/payment-methods`, `GET /api/signed-urls/payment-methods/{id}` | any logged-in user |
-| everything else under `/api/rooms`, `/api/tenants`, `/api/electricity-readings`, `/api/bills`, `/api/payment-methods` | admin |
+| everything else under `/api/rooms`, `/api/tenants`, `/api/electricity-readings`, `/api/bills`, `/api/payment-methods`, and `/api/billing-settings` | admin |
 
 Errors are JSON `{"error": "..."}` (403 for a tenant token on an admin route, 409 for a conflict, 404 for a
 missing record). JSON bodies are at most 64 KiB (413); uploads have their own limits. Bills come back as
@@ -136,6 +136,13 @@ characters, without control characters, `/`, `\` or `..`.
 Bills: `GET /api/bills` returns every bill, or with `?since=YYYY-MM-DD` (created on or after that day, plus every
 bill without a receipt), `year=`, `tenant_id=`, `room_id=` (all that are given must match; a bad value is a 400);
 `GET /api/bills/years` lists the years with bills, newest first. Readings must not be negative or go down (400).
+
+Electricity rates (migration 0008; whole pesos per kWh, 0–1000, 400 otherwise): each bill records the rate its
+electric charges were computed with (`electricity_rate`, optional in `POST`/`PUT /api/bills` and the multipart
+upload; left out, an update keeps the bill's rate; `null` for older bills whose charges don't divide exactly by their
+consumption). The default a new bill starts from is one row in `billing_setting` (seeded with 17):
+`GET /api/billing-settings` → `{electricity_rate}`, `PUT /api/billing-settings` `{electricity_rate}` (admin). The
+apps compute the charges; the server stores the rate as sent.
 
 Receipts: `PUT /api/bills/{id}/upload` (multipart, at most 10 MiB) accepts JPEG, PNG, WebP, GIF, AVIF and PDF,
 checked by their bytes, and stores `receipts/<tenant name>/<unix ts>-r<reading id>` after the bill, tenant and

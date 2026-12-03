@@ -16,7 +16,7 @@ use m18_residences_shared_rs::{
     log_error, log_ok, log_warn,
     notify::Notifier,
 };
-use sea_orm::{Set, Statement};
+use sea_orm::{ActiveValue::NotSet, Set, Statement};
 use serde::{Deserialize, Serialize};
 
 use crate::billing::repository::{
@@ -24,7 +24,9 @@ use crate::billing::repository::{
     bill_repo::{self, BillFilter},
     reading_read_repo, tenant_read_repo,
 };
-use crate::billing::services::archive::archive_or_record;
+use crate::billing::services::{
+    archive::archive_or_record, billing_setting_service::check_electricity_rate,
+};
 
 /// The API shape of a bill: `{bill, additional_charges, reading}`.
 #[derive(Debug, Serialize)]
@@ -90,6 +92,9 @@ pub struct BillInput {
     pub reading_id: i32,
     pub room_charges: i32,
     pub electric_charges: i32,
+    /// The rate (whole pesos per kWh) the electric charges were computed with; `None` leaves an updated
+    /// bill's rate as it is (a new bill's is then unknown).
+    pub electricity_rate: Option<i32>,
     pub additional_charges: Vec<AdditionalChargeInput>,
     /// The receipt's file name; `None` (or empty) means not paid. A JSON update may only keep the
     /// bill's receipt or clear it; a new one comes with an upload.
@@ -149,6 +154,9 @@ fn build_bill_active_model(input: &BillInput) -> Result<bill::ActiveModel, ApiEr
             input.electric_charges,
             &input.additional_charges,
         )?),
+        electricity_rate: input
+            .electricity_rate
+            .map_or(NotSet, |rate| Set(Some(rate))),
         paid: Set(receipt_url.is_some()),
         receipt_url: Set(receipt_url),
         ..Default::default()
@@ -157,6 +165,9 @@ fn build_bill_active_model(input: &BillInput) -> Result<bill::ActiveModel, ApiEr
 
 /// Input checks that need no database.
 fn validate(input: &BillInput) -> Result<(), ApiError> {
+    if let Some(rate) = input.electricity_rate {
+        check_electricity_rate(rate)?;
+    }
     calculate_total(
         input.room_charges,
         input.electric_charges,

@@ -169,9 +169,9 @@ TENANTS.forEach((name, i) => {
     const receiptKey = `receipts/${name}/${file}`;
     const paymentKey = `tenant-payments/${name}/${file}`;
     sql.push(
-      `INSERT INTO bill (id, reading_id, tenant_id, room_charges, electric_charges, total_amount, receipt_url, payment_url, paid, ` +
+      `INSERT INTO bill (id, reading_id, tenant_id, room_charges, electric_charges, electricity_rate, total_amount, receipt_url, payment_url, paid, ` +
         `created_at, updated_at, receipt_key, payment_key) ` +
-        `VALUES (${reading}, ${reading}, ${room}, ${rent}, ${consumption * RATE}, ${rent + consumption * RATE + water}, ` +
+        `VALUES (${reading}, ${reading}, ${room}, ${rent}, ${consumption * RATE}, ${RATE}, ${rent + consumption * RATE + water}, ` +
         `${paid ? q(file) : 'NULL'}, ${sentPayment ? q(file) : 'NULL'}, ${paid ? 1 : 0}, ${q(at)}, ${q(at)}, ` +
         `${paid ? q(receiptKey) : 'NULL'}, ${sentPayment ? q(paymentKey) : 'NULL'});`,
     );

@@ -36,6 +36,8 @@ pub struct BillPayload {
     pub reading_id: i32,
     pub room_charges: i32,
     pub electric_charges: i32,
+    /// Optional: apps before the rate was stored don't send it.
+    pub electricity_rate: Option<i32>,
     pub additional_charges: Option<Vec<AdditionalChargeInput>>,
     pub receipt_url: Option<String>,
 }
@@ -47,6 +49,7 @@ impl BillPayload {
             reading_id: self.reading_id,
             room_charges: self.room_charges,
             electric_charges: self.electric_charges,
+            electricity_rate: self.electricity_rate,
             // Absent or null means "no charges" (the documented contract), not a fallback for bad input.
             additional_charges: self.additional_charges.unwrap_or_default(),
             receipt_url: self.receipt_url,
@@ -172,6 +175,8 @@ const NUMBER_FIELDS: [&str; 4] = [
     "electric_charges",
 ];
 
+const ELECTRICITY_RATE: &str = "electricity_rate";
+
 /// The parts of an upload form, read completely before anything is validated.
 #[derive(Default)]
 struct UploadForm {
@@ -192,6 +197,7 @@ impl UploadForm {
                 let bytes = field.bytes().await.map_err(multipart_error)?;
                 form.file = Some((filename, bytes.to_vec()));
             } else if NUMBER_FIELDS.contains(&name.as_str())
+                || name == ELECTRICITY_RATE
                 || name == "additional_charges"
                 || name == "receipt_url"
             {
@@ -216,6 +222,14 @@ impl UploadForm {
             .map_err(|_| ApiError::BadRequest(format!("{field} must be an integer, got {value:?}")))
     }
 
+    /// The optional `electricity_rate` field (missing or blank: not sent).
+    fn electricity_rate(&self) -> Result<Option<i32>, ApiError> {
+        match self.text.get(ELECTRICITY_RATE) {
+            Some(value) if !value.trim().is_empty() => self.number(ELECTRICITY_RATE).map(Some),
+            _ => Ok(None),
+        }
+    }
+
     fn additional_charges(&self) -> Result<Vec<AdditionalChargeInput>, ApiError> {
         let Some(value) = self.text.get("additional_charges") else {
             return Ok(Vec::new());
@@ -236,6 +250,7 @@ impl UploadForm {
             reading_id: self.number("reading_id")?,
             room_charges: self.number("room_charges")?,
             electric_charges: self.number("electric_charges")?,
+            electricity_rate: self.electricity_rate()?,
             additional_charges: self.additional_charges()?,
             receipt_url: self.text.get("receipt_url").cloned(),
         };

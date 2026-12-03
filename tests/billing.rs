@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 const ROOM_NAME: &str = "Room 101";
 const TENANT_NAME: &str = "Juan Dela Cruz";
 
-const BILL_KEYS: [&str; 11] = [
+const BILL_KEYS: [&str; 12] = [
     "id",
     "reading_id",
     "tenant_id",
@@ -38,6 +38,7 @@ const BILL_KEYS: [&str; 11] = [
     "paid",
     "created_at",
     "updated_at",
+    "electricity_rate",
 ];
 const CHARGE_KEYS: [&str; 6] = [
     "id",
@@ -2732,4 +2733,143 @@ async fn bad_bill_filters_are_400_and_the_lists_are_admin_only() {
     }
     let (_, years) = app.get("/api/bills/years", Some(&app.admin_token())).await;
     assert_eq!(years, json!([]));
+}
+
+// ---------- electricity rates ----------
+
+#[tokio::test]
+async fn bills_keep_the_rate_they_were_billed_at() {
+    let app = test_app().await;
+    let w = world(&app).await;
+    let token = app.admin_token();
+    let uri = "/api/bills";
+
+    // Apps from before the rate was stored don't send it: unknown.
+    let created = create_bill(&app, &w).await;
+    assert_eq!(created["bill"]["electricity_rate"], Value::Null);
+    let bill_id = created["bill"]["id"].clone();
+    let bill_uri = format!("{uri}/{bill_id}");
+
+    let mut body = bill_body(&w, w.reading.id);
+    body["electricity_rate"] = json!(17);
+    let (status, updated) = app.put(&bill_uri, Some(&token), body).await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(updated["bill"]["electricity_rate"], 17);
+
+    // Left out: kept.
+    let (status, updated) = app
+        .put(&bill_uri, Some(&token), bill_body(&w, w.reading.id))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(updated["bill"]["electricity_rate"], 17);
+
+    // The multipart update takes it too.
+    let form = upload_form(&w, w.reading.id)
+        .field("electricity_rate", 20)
+        .file("receipt_file", "r.jpg", "image/jpeg", samples::JPEG);
+    let (status, updated) = app
+        .put_multipart(&format!("{bill_uri}/upload"), Some(&token), form)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(updated["bill"]["electricity_rate"], 20);
+
+    // A new bill with its rate.
+    let reading = seed_reading(app.db(), &w.tenant, 150, 200).await;
+    let mut body = bill_body(&w, reading.id);
+    body["electricity_rate"] = json!(0);
+    let (status, created) = app.post(uri, Some(&token), body).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["bill"]["electricity_rate"], 0);
+}
+
+#[tokio::test]
+async fn bill_rates_out_of_range_are_400_and_change_nothing() {
+    let app = test_app().await;
+    let w = world(&app).await;
+    let token = app.admin_token();
+    let created = create_bill(&app, &w).await;
+    let bill_uri = format!("/api/bills/{}", created["bill"]["id"]);
+    let expected = error("electricity_rate must be between 0 and 1000");
+
+    for rate in [-1i32, 1001] {
+        let mut body = bill_body(&w, w.reading.id);
+        body["electricity_rate"] = json!(rate);
+        let (status, reply) = app.put(&bill_uri, Some(&token), body.clone()).await;
+        assert_eq!(
+            (status, &reply),
+            (StatusCode::BAD_REQUEST, &expected),
+            "update {rate}"
+        );
+        let reading = seed_reading(app.db(), &w.tenant, 150, 150 + rate.abs()).await;
+        body["reading_id"] = json!(reading.id);
+        let (status, reply) = app.post("/api/bills", Some(&token), body).await;
+        assert_eq!(
+            (status, &reply),
+            (StatusCode::BAD_REQUEST, &expected),
+            "create {rate}"
+        );
+    }
+    let form = upload_form(&w, w.reading.id).field("electricity_rate", "seventeen");
+    let (status, _) = app
+        .put_multipart(&format!("{bill_uri}/upload"), Some(&token), form)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (_, latest) = app
+        .get(&format!("/api/bills/{}/bill", w.tenant.id), Some(&token))
+        .await;
+    assert_eq!(latest["bill"], created["bill"]);
+}
+
+#[tokio::test]
+async fn admin_reads_and_sets_the_default_rate() {
+    let app = test_app().await;
+    let token = app.admin_token();
+    let uri = "/api/billing-settings";
+
+    let (status, settings) = app.get(uri, Some(&token)).await;
+    assert_eq!(status, StatusCode::OK, "{settings}");
+    assert_eq!(settings, json!({ "electricity_rate": 17 }));
+
+    let (status, settings) = app
+        .put(uri, Some(&token), json!({ "electricity_rate": 18 }))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{settings}");
+    assert_eq!(settings, json!({ "electricity_rate": 18 }));
+    let (_, settings) = app.get(uri, Some(&token)).await;
+    assert_eq!(settings, json!({ "electricity_rate": 18 }));
+
+    for body in [
+        json!({ "electricity_rate": -1 }),
+        json!({ "electricity_rate": 1001 }),
+        json!({ "electricity_rate": "17" }),
+        json!({}),
+    ] {
+        let (status, reply) = app.put(uri, Some(&token), body.clone()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}: {reply}");
+    }
+    let (_, settings) = app.get(uri, Some(&token)).await;
+    assert_eq!(settings, json!({ "electricity_rate": 18 }));
+}
+
+#[tokio::test]
+async fn the_default_rate_is_admin_only() {
+    let app = test_app().await;
+    let w = world(&app).await;
+    let tenant = app.tenant_token(w.tenant.id, &w.tenant.name);
+    let uri = "/api/billing-settings";
+    let body = Some(json!({ "electricity_rate": 1 }));
+
+    for (method, body) in [(Method::GET, None), (Method::PUT, body)] {
+        let (status, reply) = app
+            .send(method.clone(), uri, Some(&tenant), body.clone())
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method}");
+        assert_eq!(reply, error("Admin access required"));
+        let (status, reply) = app.send(method.clone(), uri, None, body).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method}");
+        assert_eq!(reply, error("Authentication required"));
+    }
+    let (_, settings) = app.get(uri, Some(&app.admin_token())).await;
+    assert_eq!(settings, json!({ "electricity_rate": 17 }));
 }

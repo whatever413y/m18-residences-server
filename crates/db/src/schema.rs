@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use sea_orm::{ColumnTrait, ColumnType, EntityTrait, IdenStatic, Iterable};
 
 use crate::entities::{
-    additional_charge, bill, electricity_reading, file_cleanup, payment_method, room, tenant,
+    additional_charge, bill, billing_setting, electricity_reading, file_cleanup, payment_method,
+    room, tenant,
 };
 
 /// The D1 migrations, in order. Must list every file in `migrations/` (a test checks it).
@@ -37,6 +38,10 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     (
         "0007_file_cleanup.sql",
         include_str!("../migrations/0007_file_cleanup.sql"),
+    ),
+    (
+        "0008_electricity_rate.sql",
+        include_str!("../migrations/0008_electricity_rate.sql"),
     ),
 ];
 
@@ -74,6 +79,7 @@ pub fn column_kinds() -> Result<HashMap<&'static str, ColumnKind>, String> {
     add::<additional_charge::Entity>(&mut kinds)?;
     add::<payment_method::Entity>(&mut kinds)?;
     add::<file_cleanup::Entity>(&mut kinds)?;
+    add::<billing_setting::Entity>(&mut kinds)?;
     Ok(kinds)
 }
 
@@ -114,6 +120,8 @@ mod tests {
         assert_eq!(kinds["key"], ColumnKind::Text);
         assert_eq!(kinds["attempts"], ColumnKind::Int);
         assert_eq!(kinds["last_error"], ColumnKind::Text);
+        assert_eq!(kinds["electricity_rate"], ColumnKind::Int);
+        assert_eq!(kinds["updated_at"], ColumnKind::DateTime);
     }
 
     #[test]

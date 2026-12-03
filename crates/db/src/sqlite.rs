@@ -62,6 +62,52 @@ mod tests {
         );
     }
 
+    /// Migration 0008 seeds the default rate and gives older bills a rate only where it is exact.
+    #[tokio::test]
+    async fn electricity_rate_migration_backfills_exact_rates_only() {
+        use sea_orm::Database;
+
+        use crate::schema::MIGRATIONS;
+
+        let conn = Database::connect("sqlite::memory:").await.unwrap();
+        let (before, rest) = MIGRATIONS.split_at(7);
+        assert_eq!(rest[0].0, "0008_electricity_rate.sql");
+        for (_, sql) in before {
+            conn.execute_unprepared(sql).await.unwrap();
+        }
+        // Readings of 50, 40 and 0 kWh; bills at ₱17 (exact), ₱850 over 40 kWh (21.25: not exact), with no
+        // consumption, and without electric charges.
+        conn.execute_unprepared(
+            "INSERT INTO room (id, name, rent) VALUES (1, 'R', 1);
+             INSERT INTO tenant (id, room_id, name) VALUES (1, 1, 'T');
+             INSERT INTO electricity_reading (id, tenant_id, room_id, prev_reading, curr_reading, consumption)
+                 VALUES (1, 1, 1, 100, 150, 50), (2, 1, 1, 150, 190, 40), (3, 1, 1, 190, 190, 0), (4, 1, 1, 190, 200, 10);
+             INSERT INTO bill (id, reading_id, tenant_id, electric_charges, total_amount)
+                 VALUES (1, 1, 1, 850, 850), (2, 2, 1, 850, 850), (3, 3, 1, 0, 0), (4, 4, 1, 0, 0);",
+        )
+        .await
+        .unwrap();
+        conn.execute_unprepared(rest[0].1).await.unwrap();
+
+        async fn rate(conn: &sea_orm::DatabaseConnection, table: &str, id: i32) -> Option<i32> {
+            let sql = format!("SELECT electricity_rate FROM {table} WHERE id = {id}");
+            let row = conn
+                .query_one_raw(Statement::from_string(DbBackend::Sqlite, sql))
+                .await
+                .unwrap()
+                .unwrap();
+            row.try_get_by_index::<Option<i32>>(0).unwrap()
+        }
+        assert_eq!(rate(&conn, "billing_setting", 1).await, Some(17));
+        assert_eq!(rate(&conn, "bill", 1).await, Some(17));
+        for id in 2..=4 {
+            assert_eq!(rate(&conn, "bill", id).await, None, "bill {id}");
+        }
+        conn.execute_unprepared("INSERT INTO billing_setting (id, electricity_rate) VALUES (2, 1)")
+            .await
+            .expect_err("one settings row only");
+    }
+
     #[tokio::test]
     async fn atomic_rolls_back_everything_on_failure() {
         let db = connect_in_memory().await.unwrap();

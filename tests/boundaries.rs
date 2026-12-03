@@ -10,7 +10,15 @@ use std::{
 const DOMAINS: &[(&str, &[&str])] = &[
     ("accounts", &[]),
     ("property", &["room", "tenant", "electricity_reading"]),
-    ("billing", &["bill", "additional_charge", "payment_method"]),
+    (
+        "billing",
+        &[
+            "bill",
+            "additional_charge",
+            "payment_method",
+            "billing_setting",
+        ],
+    ),
 ];
 const TABLES: &[&str] = &[
     "room",
@@ -19,6 +27,7 @@ const TABLES: &[&str] = &[
     "bill",
     "additional_charge",
     "payment_method",
+    "billing_setting",
 ];
 /// Folders under `src/` that are not domains.
 const NOT_DOMAINS: &[&str] = &[];

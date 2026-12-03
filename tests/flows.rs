@@ -38,6 +38,7 @@ const BILL_KEYS: &[&str] = &[
     "paid",
     "receipt_url",
     "payment_url",
+    "electricity_rate",
 ];
 const CHARGE_KEYS: &[&str] = &["amount", "description"];
 
@@ -140,6 +141,7 @@ async fn admin_flow(app: &TestApp) -> Flow {
                 "reading_id": reading["id"],
                 "room_charges": 5000,
                 "electric_charges": 850,
+                "electricity_rate": 17,
                 "additional_charges": [{ "amount": 200, "description": "Water" }],
             }),
         )
@@ -375,6 +377,8 @@ async fn export_contract_fixtures() {
     assert_eq!(status, StatusCode::OK, "{payment_methods}");
     let (status, bill_years) = app.get("/api/bills/years", Some(&admin)).await;
     assert_eq!(status, StatusCode::OK, "{bill_years}");
+    let (status, billing_settings) = app.get("/api/billing-settings", Some(&admin)).await;
+    assert_eq!(status, StatusCode::OK, "{billing_settings}");
     let _ = flow.tenant_bills;
 
     std::fs::create_dir_all(&out_dir).unwrap();
@@ -391,6 +395,7 @@ async fn export_contract_fixtures() {
         ("payment_method.json", payment_method),
         ("payment_methods.json", payment_methods),
         ("bill_years.json", bill_years),
+        ("billing_settings.json", billing_settings),
     ];
     for (name, mut value) in fixtures {
         redact(&mut value);

@@ -25,6 +25,9 @@ pub struct Model {
     /// The payment image's full R2 key, set when it was stored (migration 0004). Server-side only.
     #[serde(skip_serializing)]
     pub payment_key: Option<String>,
+    /// The rate the bill was billed at (whole pesos per kWh, migration 0008); `None` for older bills whose
+    /// rate isn't known.
+    pub electricity_rate: Option<i32>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

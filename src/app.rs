@@ -27,8 +27,8 @@ pub const BODY_LIMIT_BYTES: usize = 64 * 1024;
 pub struct LoginGuards {
     /// Attempts per client and login route.
     pub limiter: Arc<dyn RateLimiter>,
-    /// The Turnstile token sent with a login.
-    pub captcha: Arc<dyn CaptchaVerifier>,
+    /// The Turnstile token sent with a login; `None` when switched off (`TURNSTILE_SECRET=off`).
+    pub captcha: Option<Arc<dyn CaptchaVerifier>>,
 }
 
 #[derive(Clone)]

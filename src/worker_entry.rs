@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::{body::Body, http::Response};
 use m18_residences_shared_rs::{
-    captcha::Turnstile,
+    captcha::{CaptchaVerifier, Turnstile},
     config::Config,
     log_error,
     notify::{Disabled, DiscordWebhook, Notifier},
@@ -35,7 +35,10 @@ async fn fetch(req: HttpRequest, env: Env, _ctx: Context) -> worker::Result<Resp
     let files = Arc::new(R2FileStore::new(env.bucket("FILES")?));
     let login_guards = LoginGuards {
         limiter: Arc::new(CfRateLimiter::new(env.rate_limiter("LOGIN_RATE_LIMITER")?)),
-        captcha: Arc::new(Turnstile::new(config.turnstile_secret.clone())),
+        captcha: config
+            .turnstile_secret
+            .clone()
+            .map(|secret| Arc::new(Turnstile::new(secret)) as Arc<dyn CaptchaVerifier>),
     };
     let notifier: Arc<dyn Notifier> = match &config.discord_webhook_url {
         Some(url) => Arc::new(DiscordWebhook::new(url.clone())),

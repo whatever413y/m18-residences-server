@@ -12,8 +12,9 @@ pub struct Config {
     pub admin_password: String,
     /// Browser origins allowed to call the API (`ALLOWED_ORIGINS`, comma-separated).
     pub allowed_origins: Vec<AllowedOrigin>,
-    /// The Turnstile widget's secret, for checking the logins' captcha tokens.
-    pub turnstile_secret: String,
+    /// The Turnstile widget's secret, for checking the logins' captcha tokens, or `None` when
+    /// `TURNSTILE_SECRET` is explicitly `off` (logins then need no token; the rate limit still applies).
+    pub turnstile_secret: Option<String>,
     /// Where admin notices go (`DISCORD_WEBHOOK_URL`, a secret): a Discord webhook URL, or
     /// `None` when it is explicitly `off`.
     pub discord_webhook_url: Option<String>,
@@ -44,7 +45,7 @@ impl Config {
         let admin_username = required("ADMIN_USERNAME");
         let admin_password = required("ADMIN_PASSWORD");
         let origins = required("ALLOWED_ORIGINS");
-        let turnstile_secret = required("TURNSTILE_SECRET");
+        let turnstile = required("TURNSTILE_SECRET");
         let webhook = required("DISCORD_WEBHOOK_URL");
 
         let allowed_origins = if origins.is_empty() {
@@ -54,6 +55,12 @@ impl Config {
                 problems.push(format!("ALLOWED_ORIGINS: {e}"));
                 Vec::new()
             })
+        };
+
+        let turnstile_secret = match turnstile.trim() {
+            "" => None, // Already reported as missing.
+            "off" => None,
+            _ => Some(turnstile),
         };
 
         let discord_webhook_url = match webhook.trim() {
@@ -124,15 +131,31 @@ mod tests {
         );
     }
 
-    fn with_webhook(value: &str) -> Result<Config, ConfigError> {
+    fn with(turnstile: &str, webhook: &str) -> Result<Config, ConfigError> {
         Config::from_lookup(lookup(&[
             ("JWT_SECRET", "s3cret"),
             ("ADMIN_USERNAME", "admin"),
             ("ADMIN_PASSWORD", "pw"),
             ("ALLOWED_ORIGINS", "http://localhost:50001"),
-            ("TURNSTILE_SECRET", "turnstile"),
-            ("DISCORD_WEBHOOK_URL", value),
+            ("TURNSTILE_SECRET", turnstile),
+            ("DISCORD_WEBHOOK_URL", webhook),
         ]))
+    }
+
+    fn with_webhook(value: &str) -> Result<Config, ConfigError> {
+        with("turnstile", value)
+    }
+
+    #[test]
+    fn the_captcha_can_be_switched_off_explicitly() {
+        assert_eq!(with("off", "off").unwrap().turnstile_secret, None);
+        assert_eq!(
+            with("turnstile", "off")
+                .unwrap()
+                .turnstile_secret
+                .as_deref(),
+            Some("turnstile")
+        );
     }
 
     #[test]

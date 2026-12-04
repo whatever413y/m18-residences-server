@@ -95,7 +95,7 @@ pub async fn test_app() -> TestApp {
     let captcha = Arc::new(FakeCaptcha::default());
     let login_guards = LoginGuards {
         limiter: limiter.clone(),
-        captcha: captcha.clone(),
+        captcha: Some(captcha.clone()),
     };
     let notifier = Arc::new(FakeNotifier::default());
     let state = AppState::new(
@@ -117,6 +117,13 @@ pub async fn test_app() -> TestApp {
 }
 
 impl TestApp {
+    /// The same app with the captcha switched off (`TURNSTILE_SECRET=off`).
+    pub fn without_captcha(mut self) -> Self {
+        self.state.login_guards.captcha = None;
+        self.router = app(self.state.clone());
+        self
+    }
+
     pub fn db(&self) -> &DatabaseConnection {
         self.state.db.conn()
     }

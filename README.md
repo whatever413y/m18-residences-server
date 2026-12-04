@@ -44,7 +44,7 @@ the origins `.dev.vars` allows.
 
 Configuration: `ALLOWED_ORIGINS` (comma-separated), `JWT_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`,
 `TURNSTILE_SECRET` (the Turnstile widget's secret; locally Cloudflare's always-pass test secret, see
-`.dev.vars.example`), `DISCORD_WEBHOOK_URL` (where admin notices go: a Discord channel's webhook URL, a secret, or
+`.dev.vars.example`; `off` switches the captcha off: logins need no token, the rate limit still applies), `DISCORD_WEBHOOK_URL` (where admin notices go: a Discord channel's webhook URL, a secret, or
 `off` for none, as locally and in e2e). If any is missing, every request fails with a 500 that names it. In production
 `ALLOWED_ORIGINS` is in `wrangler.jsonc`, the others are Worker secrets (`npx wrangler@4.145.0 secret put <NAME>`).
 The binding `LOGIN_RATE_LIMITER` (Workers Rate Limiting, in `wrangler.jsonc`) limits the logins; `wrangler dev`
@@ -125,7 +125,8 @@ Errors are JSON `{"error": "..."}` (403 for a tenant token on an admin route, 40
 missing record). JSON bodies are at most 64 KiB (413); uploads have their own limits. Bills come back as
 `{bill, additional_charges, reading}`.
 
-Logins: both need a `turnstile_token` (Cloudflare Turnstile; missing → the same 400 as a rejected one). Before the
+Logins: both need a `turnstile_token` (Cloudflare Turnstile; missing → the same 400 as a rejected one), unless
+`TURNSTILE_SECRET` is `off` (then no token is needed and any sent is ignored). Before the
 credentials are checked: at most 10 attempts a minute per client IP and login (`429` with `Retry-After: 60`; if the
 limiter itself fails, the attempt goes through and is logged), then the token (`400` "Verification
 failed. Please try again."; if Cloudflare can't be reached, the attempt goes through and is logged: an outage must

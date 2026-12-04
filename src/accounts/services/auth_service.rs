@@ -38,7 +38,8 @@ impl Login {
 /// A failing limiter, or Turnstile being unreachable (an outage), lets the
 /// attempt through, logged: an outage must not lock everyone out, and the
 /// rate limit still applies. A missing token, or one Cloudflare rejects, is
-/// refused.
+/// refused. With the captcha switched off (`TURNSTILE_SECRET=off`) any token,
+/// or none, is ignored.
 pub async fn check_login_guards(
     state: &AppState,
     login: Login,
@@ -60,12 +61,15 @@ pub async fn check_login_guards(
             err.0
         ),
     }
+    let Some(captcha) = &state.login_guards.captcha else {
+        return Ok(());
+    };
     let verification_failed =
         || ApiError::BadRequest("Verification failed. Please try again.".into());
     let Some(token) = token else {
         return Err(verification_failed());
     };
-    match state.login_guards.captcha.verify(token, ip).await {
+    match captcha.verify(token, ip).await {
         Ok(true) => Ok(()),
         Ok(false) => Err(verification_failed()),
         Err(err) => {

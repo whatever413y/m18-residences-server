@@ -715,6 +715,43 @@ async fn logins_go_through_when_the_captcha_cannot_be_checked() {
 }
 
 #[tokio::test]
+async fn logins_need_no_captcha_token_when_it_is_switched_off() {
+    let app = test_app().await.without_captcha();
+    seed_juan(&app).await;
+    for (path, body) in [
+        ("/api/auth/login", json!({ "name": TENANT_NAME })),
+        (
+            "/api/auth/admin-login",
+            json!({ "username": ADMIN_USERNAME, "password": ADMIN_PASSWORD }),
+        ),
+        (
+            "/api/auth/login",
+            json!({ "name": TENANT_NAME, "turnstile_token": "anything" }),
+        ),
+    ] {
+        let (status, body) = app.post(path, None, body).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+    }
+    // The credentials and the rate limit still apply.
+    let (status, _) = app
+        .post(
+            "/api/auth/admin-login",
+            None,
+            json!({ "username": ADMIN_USERNAME, "password": "wrong" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    for _ in 0..LOGIN_LIMIT {
+        app.post("/api/auth/login", None, json!({ "name": "NOBODY" }))
+            .await;
+    }
+    let (status, _) = app
+        .post("/api/auth/login", None, json!({ "name": TENANT_NAME }))
+        .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
 async fn a_missing_captcha_token_is_refused() {
     let app = test_app().await;
     seed_juan(&app).await;
